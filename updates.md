@@ -6,3 +6,4 @@
 (2026-10-13) - Оновили README: опис проєкту, стек, архітектура та запуск англійською для роботодавців (docs: rewrite README for portfolio presentation)
 
 (2026-11-30) - Переписали API: Google-вхід, родини й запрошення, CRUD категорій/товарів/покупок/справ, Celebrate, Swagger та інтеграційні тести (feat: rebuild family shopping and tasks API)
+(2026-11-30) - Виправили запуск Lambda та Swagger з localhost origin і налаштували cross-site сесії для локального фронтенду (fix: support localhost frontend with deployed API)

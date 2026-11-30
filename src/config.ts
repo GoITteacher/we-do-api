@@ -18,10 +18,15 @@ export function loadConfig(): Config {
   const production = process.env.NODE_ENV === 'production';
   const frontendUrl = new URL(required('FRONTEND_URL')).origin;
   const allowedOrigins = (process.env.CORS_ORIGINS || frontendUrl).split(',').map(v => new URL(v.trim()).origin);
-  if (production && [frontendUrl, ...allowedOrigins].some(v => !v.startsWith('https://'))) {
-    throw new Error('Production frontend and CORS origins must use HTTPS');
+  const isAllowedOrigin = (origin: string) => {
+    const url = new URL(origin);
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    return url.protocol === 'https:' || (url.protocol === 'http:' && (!production || loopback));
+  };
+  if ([frontendUrl, ...allowedOrigins].some(origin => !isAllowedOrigin(origin))) {
+    throw new Error('Frontend and CORS origins must use HTTPS; HTTP is allowed for localhost/loopback in production');
   }
-  const cookieSameSite = process.env.COOKIE_SAME_SITE || 'lax';
+  const cookieSameSite = process.env.COOKIE_SAME_SITE || (production ? 'none' : 'lax');
   if (!['lax', 'none'].includes(cookieSameSite) || (cookieSameSite === 'none' && !production)) throw new Error('COOKIE_SAME_SITE must be lax, or none in production');
   return {
     mongoUri: required('MONGODB_URI'),

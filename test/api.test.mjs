@@ -6,6 +6,7 @@ import request from 'supertest';
 import SwaggerParser from '@apidevtools/swagger-parser';
 import serverless from 'serverless-http';
 import { createApp } from '../dist/app.js';
+import { loadConfig } from '../dist/config.js';
 import { googleVerifier } from '../dist/services/auth.js';
 import { ApiError } from '../dist/utils/http.js';
 import { User, Session, Family, Category, Product, ShoppingItem, Task } from '../dist/database/models/index.js';
@@ -213,4 +214,48 @@ test('Lambda HTTP API v2 adapter serves the app', async () => {
   const response = await handler({ version: '2.0', routeKey: '$default', rawPath: '/health', rawQueryString: '', headers: { host: 'api.example.com' }, requestContext: { http: { method: 'GET', path: '/health', sourceIp: '127.0.0.1', protocol: 'HTTP/1.1' } }, isBase64Encoded: false }, {});
   assert.equal(response.statusCode, 200);
   assert.deepEqual(JSON.parse(response.body), { data: { status: 'ok' } });
+});
+
+test('production Lambda starts with localhost frontend and serves Swagger without MongoDB', async () => {
+  const previous = { ...process.env };
+  let productionConfig;
+  try {
+    Object.assign(process.env, { NODE_ENV: 'production', MONGODB_URI: 'mongodb://127.0.0.1/unused', GOOGLE_CLIENT_IDS: 'test.apps.googleusercontent.com', FRONTEND_URL: 'http://localhost:5173', CORS_ORIGINS: 'http://localhost:5173', COOKIE_SAME_SITE: 'none' });
+    productionConfig = loadConfig();
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
+    Object.assign(process.env, previous);
+  }
+  const productionApp = createApp(productionConfig, {
+    connect: async () => { throw new Error('Swagger must not connect to MongoDB'); },
+  });
+  const handler = serverless(productionApp);
+  const invoke = path => handler({ version: '2.0', routeKey: '$default', rawPath: path, rawQueryString: '', headers: { host: 'api.example.com', 'x-forwarded-proto': 'https' }, requestContext: { http: { method: 'GET', path, sourceIp: '127.0.0.1', protocol: 'HTTP/1.1' } }, isBase64Encoded: false }, {});
+  const html = await invoke('/docs/');
+  assert.equal(html.statusCode, 200);
+  assert.match(html.body, /swagger-ui/);
+  const asset = await invoke('/docs/swagger-ui-init.js');
+  assert.equal(asset.statusCode, 200);
+  assert.match(asset.body, /We Do Family API/);
+  const spec = await invoke('/docs.json');
+  assert.equal(spec.statusCode, 200);
+  assert.equal(JSON.parse(spec.body).info.title, 'We Do Family API');
+  const redirect = await invoke('/docs');
+  assert.ok([200, 301].includes(redirect.statusCode));
+});
+
+test('deployed API permits localhost credentials and sets secure cross-site session cookies', async () => {
+  const productionApp = createApp({ ...config, production: true, cookieSameSite: 'none' }, {
+    connect: async () => {},
+    verifyGoogle: async () => ({ sub: 'deployed-localhost', email: 'local@gmail.com', name: 'Local' }),
+  });
+  const preflight = await request(productionApp).options('/api/auth/google').set('Origin', config.frontendUrl).set('Access-Control-Request-Method', 'POST').set('Access-Control-Request-Headers', 'content-type,x-requested-with').expect(204);
+  assert.equal(preflight.headers['access-control-allow-origin'], config.frontendUrl);
+  assert.equal(preflight.headers['access-control-allow-credentials'], 'true');
+  const response = await request(productionApp).post('/api/auth/google').set('Origin', config.frontendUrl).set('X-Requested-With', 'we-do-web').send({ credential: 'test' }).expect(200);
+  const cookie = response.headers['set-cookie'][0];
+  assert.match(cookie, /^__Host-session=/);
+  for (const attribute of [/HttpOnly/, /Secure/, /SameSite=None/, /Path=\//]) assert.match(cookie, attribute);
+  await request(productionApp).get('/api/auth/me').set('Origin', config.frontendUrl).set('Cookie', cookie.split(';')[0]).expect(200);
+  await request(productionApp).post('/api/auth/google').set('Origin', 'http://localhost.evil.example:5173').set('X-Requested-With', 'we-do-web').send({ credential: 'test' }).expect(403);
 });

@@ -42,7 +42,7 @@ await fetch(`${API}/api/families`, {
 });
 ```
 
-Рекомендована адреса: сайт `app.example.com`, API `api.example.com`; `COOKIE_SAME_SITE=lax`. Для різних сайтів можна вказати `COOKIE_SAME_SITE=none` лише у HTTPS production, але браузер може блокувати сторонні cookies. `CORS_ORIGINS` не підтримує `*`. Swagger Try it out використовує cookies браузера: відкрийте його на дозволеному origin, виконайте Google login з реальною credential і скопіюйте CSRF token для змін.
+Рекомендована адреса: сайт `app.example.com`, API `api.example.com`; `COOKIE_SAME_SITE=lax`. Для різних сайтів використовуйте `COOKIE_SAME_SITE=none` (це стандартне значення для задеплоєного HTTPS API), але браузер може блокувати сторонні cookies. `CORS_ORIGINS` не підтримує `*`. Swagger Try it out використовує cookies браузера: відкрийте його на дозволеному origin, виконайте Google login з реальною credential і скопіюйте CSRF token для змін.
 
 Google документація: https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
 
@@ -60,6 +60,22 @@ Google документація: https://developers.google.com/identity/gsi/web/
 Учасники можуть виконувати CRUD із категоріями, каталогом, покупками та справами. Лише власник перейменовує/видаляє родину, створює/скасовує запрошення, передає власність і видаляє інших. Учасник може вийти сам; власник спершу передає власність або видаляє родину. При видаленні учасника скидаються його поточні призначення. Категорію/товар із посиланнями видалити не можна (409); спершу перенесіть товари/видаліть записи покупок. Видалення родини каскадно видаляє її дані, але не акаунти.
 
 Транзакції серіалізують зміни однієї родини: видалення учасника, перевірки посилань і каскадне видалення не залишають некоректних зв'язків при одночасних запитах.
+
+## Задеплоєний API та фронтенд на localhost
+
+Для Lambda вкажіть адресу локального сайту явно (порт має збігатися з фронтендом):
+
+```env
+FRONTEND_URL=http://localhost:5173
+CORS_ORIGINS=http://localhost:5173
+COOKIE_SAME_SITE=none
+```
+
+`NODE_ENV=production` уже задається в `serverless.yml`. Сервер допускає HTTP для точних loopback-адрес `localhost`, `127.0.0.1` і `[::1]`; інші production origin мають використовувати HTTPS. Довільні порти не дозволяються автоматично: кожен origin додавайте до `CORS_ORIGINS` окремо через кому. Для production за замовчуванням використовуються `SameSite=None; Secure` cookies; локальний HTTP API без явного налаштування використовує `lax`. Якщо фронтенд і API на одному site, можна явно вибрати `lax`.
+
+У фронтенді API URL має вказувати на задеплоєний HTTPS endpoint. Використовуйте `credentials: 'include'` та CSRF-заголовок для змін. У Google OAuth додайте origin локального сайту до Authorized JavaScript origins. Після оновлення змінних повторіть `npm run deploy`. Swagger відкривайте за `https://<api-host>/docs/`, специфікацію — `/docs.json`. Якщо `/docs` повертає стандартне повідомлення API Gateway `Internal Server Error`, перевірте CloudWatch: помилка конфігурації під час імпорту handler зупиняє всі маршрути, включно з документацією. Swagger не потребує з'єднання з MongoDB.
+
+Браузер може блокувати сторонні cookies навіть із коректним CORS/SameSite ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS#third-party_cookies)). Для розробки дозвольте їх для сайту або використовуйте локальний HTTPS reverse proxy до API, який коректно передає cookies. Серверні HTTP-тести перевіряють заголовки й сесію, але не політики конкретного браузера.
 
 ## Запрошення
 
