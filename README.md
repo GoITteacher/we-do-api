@@ -49,11 +49,11 @@ cp .env.example .env
 ```dotenv
 MONGODB_URI=mongodb://127.0.0.1:27017/we_do?replicaSet=rs0
 GOOGLE_CLIENT_IDS=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
-FRONTEND_URL=http://localhost:5173
-CORS_ORIGINS=http://localhost:5173
+FRONTEND_URL=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000
 COOKIE_SAME_SITE=lax
 NODE_ENV=development
-PORT=3000
+PORT=3001
 ```
 
 MongoDB у прикладі вже має бути налаштована як replica set із назвою `rs0`. Для Atlas використовуйте виданий ним connection string з обліковими даними та назвою БД; пароль із спеціальними символами потрібно URL-кодувати.
@@ -66,12 +66,12 @@ npm run dev
 
 | Призначення | Адреса |
 | --- | --- |
-| API | `http://localhost:3000/api` |
-| Swagger UI | `http://localhost:3000/docs/` |
-| OpenAPI JSON | `http://localhost:3000/docs.json` |
-| Перевірка доступності процесу | `http://localhost:3000/health` |
+| API | `http://localhost:3001/api` |
+| Swagger UI | `http://localhost:3001/docs/` |
+| OpenAPI JSON | `http://localhost:3001/docs.json` |
+| Перевірка доступності процесу | `http://localhost:3001/health` |
 
-Фронтенд запускається окремо. Цей репозиторій не містить сторінок сайту чи Google-кнопки. `npm start` збирає TypeScript і запускає сервер без dev-перезапуску.
+Next.js запускається окремо на порту `3000`; серверний `.env` вище переносить API на `3001` (типовий порт API без `PORT` залишається `3000`). Цей репозиторій не містить сторінок сайту чи Google-кнопки. `npm start` збирає TypeScript і запускає сервер без dev-перезапуску.
 
 ## Змінні середовища
 
@@ -85,7 +85,7 @@ npm run dev
 | `NODE_ENV` | Значення `production` вмикає Secure cookies. У Lambda задається в `serverless.yml`. |
 | `PORT` | Порт локального API; за замовчуванням `3000`. Lambda його не використовує. |
 
-Origin — це протокол, host і порт, наприклад `http://localhost:5173`. Вказуйте його без `/login`, `/api`, query чи fragment. Порти `3000` і `5173`, а також `localhost` і `127.0.0.1` — різні origin. `CORS_ORIGINS` не має wildcard-дозволу; додайте кожну потрібну адресу явно.
+Origin — це протокол, host і порт, наприклад `http://localhost:3000`. Вказуйте його без `/login`, `/api`, query чи fragment. Порти `3000` і `3001`, а також `localhost` і `127.0.0.1` — різні origin. `CORS_ORIGINS` не має wildcard-дозволу; додайте кожну потрібну адресу явно.
 
 У production дозволені HTTPS origin та HTTP для точних loopback-host: `localhost`, `127.0.0.1`, `[::1]`. Публічний `http://example.com` і локальна мережева адреса `http://192.168.1.10` у production не дозволені.
 
@@ -153,11 +153,11 @@ Google Auth Library перевіряє підпис токена, його ви�
 
 У **Clients → Create client** або **Credentials → Create credentials → OAuth client ID** виберіть **Web application**. Назва, наприклад, `We Do Web`.
 
-Додайте до **Authorized JavaScript origins** адреси, де відкривається сам сайт. Для локальної розробки з портом `5173`:
+Додайте до **Authorized JavaScript origins** адреси, де відкривається сам сайт. Для локальної розробки з портом `3000`:
 
 ```text
 http://localhost
-http://localhost:5173
+http://localhost:3000
 ```
 
 Для опублікованого сайту додайте його реальний origin, наприклад:
@@ -198,140 +198,309 @@ GOOGLE_CLIENT_IDS=DEV_WEB_CLIENT_ID.apps.googleusercontent.com,PROD_WEB_CLIENT_I
 
 ## Інтеграція Google-входу на сайті
 
-Нижче самодостатня сторінка для первинної перевірки. Збережіть її у **фронтенд-проєкті**, задайте `API_ORIGIN` і `GOOGLE_CLIENT_ID`, відкрийте через локальний вебсервер на дозволеному origin. Відкриття через `file://` не підходить.
+Приклади нижче розраховані на **Next.js App Router + TypeScript**. Додайте ці файли до окремого frontend-проєкту. Express API залишається в цьому репозиторії; NextAuth/Auth.js та власний Google callback route у Next.js для цього потоку не потрібні.
 
-```html
-<!doctype html>
-<html lang="uk">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>We Do — вхід</title>
-  </head>
-  <body>
-    <div id="google-sign-in"></div>
-    <button id="logout" type="button" hidden>Вийти</button>
-    <p id="status" role="status">Перевірка сесії…</p>
+### 1. Змінні Next.js та порти
 
-    <script>
-      // Локальний API: http://localhost:3000
-      // AWS API: https://YOUR_API_HOST (без кінцевого /api)
-      const API_ORIGIN = 'http://localhost:3000';
-      const GOOGLE_CLIENT_ID = 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
-      let csrfToken = null;
-      const statusElement = document.getElementById('status');
-      const logoutButton = document.getElementById('logout');
-      const signInElement = document.getElementById('google-sign-in');
+Для локальної розробки використовуйте Next.js на `http://localhost:3000`, а Express API — на `http://localhost:3001`. У серверному `.env` задайте:
 
-      async function api(path, { method = 'GET', body } = {}) {
-        const headers = {};
-        if (body !== undefined) headers['Content-Type'] = 'application/json';
-        if (path === '/auth/google') {
-          headers['X-Requested-With'] = 'we-do-web';
-        } else if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-          if (!csrfToken) throw new Error('Спочатку увійдіть у застосунок');
-          headers['X-CSRF-Token'] = csrfToken;
-        }
-        const response = await fetch(`${API_ORIGIN}/api${path}`, {
-          method,
-          headers,
-          credentials: 'include',
-          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        });
-        const result = response.status === 204 ? null : await response.json();
-        if (!response.ok) {
-          const error = new Error(result?.error?.message || `HTTP ${response.status}`);
-          error.status = response.status;
-          error.code = result?.error?.code;
-          throw error;
-        }
-        return result?.data;
-      }
-
-      function showUser(user) {
-        statusElement.textContent = `Ви увійшли: ${user.name}`;
-        logoutButton.hidden = false;
-        signInElement.hidden = true;
-      }
-
-      async function restoreSession() {
-        try {
-          const user = await api('/auth/me');
-          const csrf = await api('/auth/csrf');
-          csrfToken = csrf.csrfToken;
-          showUser(user);
-        } catch (error) {
-          csrfToken = null;
-          statusElement.textContent = error.status === 401
-            ? 'Увійдіть через Google'
-            : `Не вдалося перевірити сесію: ${error.message}`;
-        }
-      }
-
-      window.initializeGoogleSignIn = function () {
-        google.accounts.id.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          ux_mode: 'popup',
-          auto_select: false,
-          callback: async ({ credential }) => {
-            try {
-              const login = await api('/auth/google', {
-                method: 'POST',
-                body: { credential },
-              });
-              csrfToken = login.csrfToken;
-              // Перевіряємо, що браузер справді зберіг і надсилає cookie.
-              const user = await api('/auth/me');
-              showUser(user);
-            } catch (error) {
-              csrfToken = null;
-              statusElement.textContent = `Помилка входу: ${error.message}`;
-            }
-          },
-        });
-        google.accounts.id.renderButton(signInElement, {
-          type: 'standard',
-          theme: 'outline',
-          size: 'large',
-        });
-      };
-
-      logoutButton.addEventListener('click', async () => {
-        try {
-          await api('/auth/logout', { method: 'POST' });
-        } catch (error) {
-          // 401 означає, що серверна сесія вже недійсна.
-          if (error.status !== 401) {
-            statusElement.textContent = `Не вдалося вийти: ${error.message}`;
-            return;
-          }
-        }
-        csrfToken = null;
-        window.google?.accounts.id.disableAutoSelect();
-        logoutButton.hidden = true;
-        signInElement.hidden = false;
-        statusElement.textContent = 'Ви вийшли';
-      });
-
-      restoreSession();
-    </script>
-    <script src="https://accounts.google.com/gsi/client"
-            async defer onload="initializeGoogleSignIn()"></script>
-  </body>
-</html>
+```dotenv
+PORT=3001
+NODE_ENV=development
+FRONTEND_URL=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000
+COOKIE_SAME_SITE=lax
 ```
 
-Скрипт GIS завантажується з Google. `initialize` викликається після його завантаження; у компонентному фронтенді також дочекайтеся появи контейнера кнопки. Для React/Vue тощо перенесіть цей життєвий цикл у відповідний компонент, уникаючи повторної ініціалізації при кожному render.
+У корені **Next.js-проєкту** створіть `.env.local`:
 
-Заголовок `Origin` браузер формує самостійно: у `fetch` його не потрібно встановлювати вручну. Наш login endpoint додатково вимагає `X-Requested-With: we-do-web`, що разом із CORS preflight та перевіркою origin захищає потік входу. Для наступних змін використовується окремий сесійний CSRF token. Поле Google `g_csrf_token` із прямого form-post потоку тут не використовується: endpoint приймає JSON від JS callback, а невідомі body-поля відхиляються.
+```dotenv
+NEXT_PUBLIC_API_ORIGIN=http://localhost:3001
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
+```
 
-Після завантаження GIS можна використовувати `google.accounts.id.disableAutoSelect()` при виході, щоб вимкнути автоматичний повторний вибір акаунта. Це не замінює наш `/auth/logout`. Дивіться [довідник JavaScript API Google](https://developers.google.com/identity/gsi/web/reference/js-reference).
+Для задеплоєного API змініть тільки адресу у frontend `.env.local`:
+
+```dotenv
+NEXT_PUBLIC_API_ORIGIN=https://YOUR_API_HOST
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
+```
+
+У Lambda при цьому задайте `FRONTEND_URL=http://localhost:3000`, `CORS_ORIGINS=http://localhost:3000`, `COOKIE_SAME_SITE=none`. У Google Cloud додайте `http://localhost` і `http://localhost:3000` до Authorized JavaScript origins. Якщо використовуєте інший порт Next.js, змініть усі відповідні origin.
+
+`NEXT_PUBLIC_API_ORIGIN` — адреса API **без кінцевого `/api`**. Google client ID має бути серед серверних `GOOGLE_CLIENT_IDS`. Значення з `NEXT_PUBLIC_` доступні браузеру та фіксуються під час `next build`: після їх зміни перезапустіть `next dev`, а для опублікованого сайту зробіть новий build. MongoDB URI, AWS credentials і client secret не додавайте до публічних змінних. [Документація Next.js про env](https://nextjs.org/docs/app/guides/environment-variables).
+
+Далі використовується стандартний alias `@/*` на `src/*`. Якщо ваш Next.js-проєкт без `src/`, покладіть файли в `app/`, `components/`, `lib/`, `types/` та налаштуйте alias відповідно.
+
+### 2. Типи Google Identity Services
+
+Файл **`src/types/google.d.ts`** у Next.js-проєкті. Цей мінімальний набір типізує лише використані методи; окремий npm SDK для Google-кнопки не потрібний.
+
+```ts
+export interface GoogleCredentialResponse {
+  credential: string;
+}
+
+interface GoogleIdentityServices {
+  accounts: {
+    id: {
+      initialize: (options: {
+        client_id: string;
+        ux_mode: 'popup';
+        auto_select: boolean;
+        callback: (response: GoogleCredentialResponse) => void;
+      }) => void;
+      renderButton: (
+        element: HTMLElement,
+        options: { type: 'standard'; theme: 'outline'; size: 'large' },
+      ) => void;
+      disableAutoSelect: () => void;
+    };
+  };
+}
+
+declare global {
+  interface Window {
+    google?: GoogleIdentityServices;
+  }
+}
+```
+
+### 3. Типізований клієнт Express API
+
+Файл **`src/lib/api.ts`**. Викликайте ці функції з Client Components, їхніх обробників та effects. CSRF тримається в пам'яті браузера; після reload його потрібно відновити. Для endpoint із `204` використовуйте `api<void>`.
+
+```ts
+'use client';
+
+export interface User {
+  _id: string;
+  email: string;
+  name: string;
+  picture: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LoginResult {
+  user: User;
+  csrfToken: string;
+  expiresAt: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+interface ApiEnvelope<T> {
+  data?: T;
+  error?: { code: string; message: string };
+}
+
+type ApiOptions = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+};
+
+let csrfToken: string | null = null;
+
+export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  const origin = process.env.NEXT_PUBLIC_API_ORIGIN;
+  if (!origin) throw new Error('Вкажіть NEXT_PUBLIC_API_ORIGIN у .env.local');
+  const method = options.method ?? 'GET';
+  const headers = new Headers();
+  if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+  if (path === '/auth/google') {
+    headers.set('X-Requested-With', 'we-do-web');
+  } else if (method !== 'GET') {
+    if (!csrfToken) throw new Error('Спочатку відновіть сесію або увійдіть');
+    headers.set('X-CSRF-Token', csrfToken);
+  }
+  const response = await fetch(`${origin.replace(/\/$/, '')}/api${path}`, {
+    method,
+    headers,
+    credentials: 'include',
+    cache: 'no-store',
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const result: ApiEnvelope<T> | null = response.status === 204
+    ? null
+    : await response.json();
+  if (!response.ok) {
+    throw new ApiError(
+      result?.error?.message ?? `HTTP ${response.status}`,
+      response.status,
+      result?.error?.code,
+    );
+  }
+  if (response.status === 204) return undefined as T;
+  if (result?.data === undefined) throw new Error('API повернув відповідь без data');
+  return result.data;
+}
+
+export async function restoreSession(): Promise<User> {
+  const user = await api<User>('/auth/me');
+  const csrf = await api<{ csrfToken: string }>('/auth/csrf');
+  csrfToken = csrf.csrfToken;
+  return user;
+}
+
+export async function signInWithGoogle(credential: string): Promise<User> {
+  const result = await api<LoginResult>('/auth/google', {
+    method: 'POST', body: { credential },
+  });
+  csrfToken = result.csrfToken;
+  // Виявляємо блокування cookie браузером одразу після входу.
+  return api<User>('/auth/me');
+}
+
+export async function signOut(): Promise<void> {
+  try {
+    await api<void>('/auth/logout', { method: 'POST' });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+  }
+  csrfToken = null;
+  window.google?.accounts.id.disableAutoSelect();
+}
+```
+
+Типи описують контракт API, але не замінюють runtime-валідацію JSON. Для повного застосунку можна розширити цей клієнт перевірками схем і окремим методом пагінованих відповідей: `api<T>` вище повертає лише `data`, а не `pagination`.
+
+### 4. Client Component із Google-кнопкою
+
+Файл **`src/components/google-auth.tsx`**. Компонент завантажує GIS через `next/script`, відновлює сесію після mount і показує Google-кнопку або поточний профіль. `window` використовується тільки в callback/effect, тому не виконується під час серверного render.
+
+```tsx
+'use client';
+
+import Script from 'next/script';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { GoogleCredentialResponse } from '@/types/google';
+import {
+  ApiError, restoreSession, signInWithGoogle, signOut, type User,
+} from '@/lib/api';
+
+export default function GoogleAuth() {
+  const buttonRef = useRef<HTMLDivElement>(null);
+  const initialized = useRef(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('Перевірка сесії…');
+
+  useEffect(() => {
+    let active = true;
+    restoreSession()
+      .then((profile) => {
+        if (active) {
+          setUser(profile);
+          setMessage(`Ви увійшли: ${profile.name}`);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setMessage(error instanceof ApiError && error.status === 401
+          ? 'Увійдіть через Google'
+          : error instanceof Error ? error.message : 'Не вдалося перевірити сесію');
+      })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleCredential = useCallback(async ({ credential }: GoogleCredentialResponse) => {
+    setBusy(true);
+    try {
+      const profile = await signInWithGoogle(credential);
+      setUser(profile);
+      setMessage(`Ви увійшли: ${profile.name}`);
+    } catch (error: unknown) {
+      setUser(null);
+      setMessage(error instanceof Error ? error.message : 'Помилка входу');
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const initializeGoogle = useCallback(() => {
+    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      setMessage('Вкажіть NEXT_PUBLIC_GOOGLE_CLIENT_ID у .env.local');
+      return;
+    }
+    if (!window.google || !buttonRef.current || initialized.current) return;
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      ux_mode: 'popup',
+      auto_select: false,
+      callback: handleCredential,
+    });
+    window.google.accounts.id.renderButton(buttonRef.current, {
+      type: 'standard', theme: 'outline', size: 'large',
+    });
+    initialized.current = true;
+  }, [handleCredential]);
+
+  async function handleLogout(): Promise<void> {
+    setBusy(true);
+    try {
+      await signOut();
+      setUser(null);
+      setMessage('Ви вийшли');
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : 'Не вдалося вийти');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-busy={busy}>
+      <Script
+        src="https://accounts.google.com/gsi/client"
+        strategy="afterInteractive"
+        onReady={initializeGoogle}
+        onError={() => setMessage('Не вдалося завантажити Google Identity Services')}
+      />
+      <p role="status">{message}</p>
+      <div ref={buttonRef} hidden={busy || user !== null} />
+      {user && (
+        <button type="button" disabled={busy} onClick={handleLogout}>
+          Вийти
+        </button>
+      )}
+    </section>
+  );
+}
+```
+
+Використовується `onReady`: він підходить і для першого завантаження скрипта, і для повторного mount після навігації App Router. `useRef` захищає один mount від повторної ініціалізації; одночасно розміщуйте один такий компонент. Для спільного стану авторизації на всіх сторінках винесіть стан `user` у клієнтський provider у layout і залиште Google-ініціалізацію в одному місці. [Next.js Script](https://nextjs.org/docs/app/api-reference/components/script).
+
+Файл **`src/app/login/page.tsx`** може залишатися Server Component, який підключає інтерактивний компонент:
+
+```tsx
+import GoogleAuth from '@/components/google-auth';
+
+export default function LoginPage() {
+  return <GoogleAuth />;
+}
+```
+
+`credentials: 'include'` у Server Component або Server Action не підставляє cookies браузера автоматично. У наведеному варіанті cookie належить Express API та запити виконуються прямо з браузера. Для SSR/BFF із cookies на домені Next.js потрібний окремий серверний потік передачі сесії — ці приклади його не реалізують. [Server та Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components).
+
+Браузер сам формує `Origin`; не встановлюйте його вручну. Login використовує JSON і `X-Requested-With: we-do-web`, наступні зміни — сесійний `X-CSRF-Token`. `g_csrf_token` із прямого Google form-post потоку цей JSON endpoint не приймає. Вихід викликає наш API та `disableAutoSelect()`: останній сам по собі не завершує серверну сесію. [JavaScript API GIS](https://developers.google.com/identity/gsi/web/reference/js-reference).
 
 ### Запит входу та його відповідь
 
 ```http
 POST /api/auth/google
-Origin: http://localhost:5173
+Origin: http://localhost:3000
 Content-Type: application/json
 X-Requested-With: we-do-web
 
@@ -380,16 +549,26 @@ JS не може прочитати HTTP-only cookie через `document.cookie
 
 Для GET потрібна session cookie. Для POST/PATCH/DELETE, крім `/auth/google`, додайте `X-CSRF-Token`:
 
-```js
-await fetch(`${API_ORIGIN}/api/families`, {
-  method: 'POST',
-  credentials: 'include',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-CSRF-Token': csrfToken,
-  },
-  body: JSON.stringify({ name: 'Наша родина' }),
-});
+Файл у Next.js-проєкті, наприклад **`src/lib/families.ts`**; викликайте з обробника Client Component після `restoreSession()` або `signInWithGoogle()`:
+
+```ts
+'use client';
+
+import { api } from '@/lib/api';
+
+interface Family {
+  _id: string;
+  name: string;
+  ownerId: string;
+  members: string[];
+  inviteExpiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function createFamily(name: string): Promise<Family> {
+  return api<Family>('/families', { method: 'POST', body: { name } });
+}
 ```
 
 Відповідь `403 CSRF_INVALID` означає, що cookie сама по собі недостатня для зміни. Після нового Google-входу попередню сесію, cookie якої браузер надіслав у login-запиті, сервер видаляє, а CSRF token змінює. Інша вкладка може відновити новий CSRF через `/auth/csrf`. Сесії на інших пристроях залишаються чинними.
@@ -402,14 +581,16 @@ await fetch(`${API_ORIGIN}/api/families`, {
 
 ## Localhost і задеплоєний API
 
+У прикладах Next.js працює на порту `3000`, локальний Express API — на `3001`. Якщо задаєте інші порти, оновіть frontend env, серверний env і Google Authorized JavaScript origins.
+
 ### Обидва сервери локально
 
-API `http://localhost:3000`, сайт `http://localhost:5173`:
+API `http://localhost:3001`, Next.js `http://localhost:3000`:
 
 ```dotenv
 NODE_ENV=development
-FRONTEND_URL=http://localhost:5173
-CORS_ORIGINS=http://localhost:5173
+FRONTEND_URL=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000
 COOKIE_SAME_SITE=lax
 ```
 
@@ -420,22 +601,22 @@ Cookie має назву `session`, `HttpOnly`, `SameSite=Lax`, без `Secure`.
 У середовищі деплою API:
 
 ```dotenv
-FRONTEND_URL=http://localhost:5173
-CORS_ORIGINS=http://localhost:5173
+FRONTEND_URL=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000
 COOKIE_SAME_SITE=none
 ```
 
-У Lambda `NODE_ENV=production` задає `serverless.yml`. На сайті вкажіть `API_ORIGIN=https://YOUR_API_HOST`, а Google client ID залиште відповідним налаштуванню сервера. У Google Cloud дозвольте localhost origin сайту. Secure cookie належить HTTPS API, хоча сам сайт відкритий локально через HTTP.
+У Lambda `NODE_ENV=production` задає `serverless.yml`. На сайті вкажіть `NEXT_PUBLIC_API_ORIGIN=https://YOUR_API_HOST`, а Google client ID залиште відповідним налаштуванню сервера. У Google Cloud дозвольте localhost origin сайту. Secure cookie належить HTTPS API, хоча сам сайт відкритий локально через HTTP.
 
 Для роботи з двома фронтендами, наприклад локальним і опублікованим:
 
 ```dotenv
 FRONTEND_URL=https://app.example.com
-CORS_ORIGINS=http://localhost:5173,https://app.example.com
+CORS_ORIGINS=http://localhost:3000,https://app.example.com
 COOKIE_SAME_SITE=none
 ```
 
-`FRONTEND_URL` тут визначає, куди веде запрошення; `CORS_ORIGINS` визначає, які сайти можуть виконувати браузерні запити. Якщо встановити `FRONTEND_URL=http://localhost:5173`, отримане запрошення веде на localhost того пристрою, де його відкривають. Для посилань іншим членам родини потрібна доступна їм адреса сайту.
+`FRONTEND_URL` тут визначає, куди веде запрошення; `CORS_ORIGINS` визначає, які сайти можуть виконувати браузерні запити. Якщо встановити `FRONTEND_URL=http://localhost:3000`, отримане запрошення веде на localhost того пристрою, де його відкривають. Для посилань іншим членам родини потрібна доступна їм адреса сайту.
 
 ### Сайт і API на власних доменах
 
@@ -608,7 +789,7 @@ npm run deploy
 npm run deploy -- --stage prod --region eu-central-1
 ```
 
-Після деплою використовуйте HTTPS URL із виводу Serverless як `API_ORIGIN` фронтенду. Перевірте `/health`, `/docs/`, потім повний Google-вхід та `/api/auth/me` у браузері. У Atlas має бути дозволений мережевий доступ із Lambda та права на створення колекцій/індексів. Перше звернення до `/api` підключає БД і чекає ініціалізації моделей; наступні запити повторно використовують з'єднання.
+Після деплою використовуйте HTTPS URL із виводу Serverless як `NEXT_PUBLIC_API_ORIGIN` у frontend `.env.local`. Перевірте `/health`, `/docs/`, потім повний Google-вхід та `/api/auth/me` у браузері. У Atlas має бути дозволений мережевий доступ із Lambda та права на створення колекцій/індексів. Перше звернення до `/api` підключає БД і чекає ініціалізації моделей; наступні запити повторно використовують з'єднання.
 
 Старі маршрути auth/register/login/refresh, cars і news видалені. Старі колекції автоматично не мігруються й не очищаються. Для нової інсталяції використовуйте окрему БД.
 
