@@ -1,52 +1,29 @@
-# AWS Node Express Template
+# We Do API
 
-> A production-oriented starting point for authenticated TypeScript APIs that can run locally or on AWS Lambda.
+Google-only family shopping and task backend, built with TypeScript, Express, Celebrate, Mongoose/MongoDB and AWS Lambda.
 
-![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
-![Express](https://img.shields.io/badge/Express-000000?logo=express&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white)
-![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-FF9900?logo=awslambda&logoColor=white)
-![Swagger](https://img.shields.io/badge/OpenAPI-85EA2D?logo=swagger&logoColor=black)
+See [the full integration guide](README-uk.md) for Google Cloud setup, frontend examples, data models, permissions, invitations, all endpoints, errors and deployment.
 
-The template combines Express, TypeScript, ESM, MongoDB/Mongoose, JWT authentication, HTTP-only cookies, refresh-token sessions, request validation, CRUD routes, Swagger/OpenAPI, and Serverless Framework deployment.
+## Run
 
-## Features
+Requires Node.js 22.13+ and MongoDB Atlas or a replica set (transactions are required).
 
-- Registration, login, logout, refresh-token rotation, and current-user endpoint.
-- News CRUD with pagination, sorting, and filtering.
-- `celebrate`/`Joi` request validation and centralized middleware.
-- Swagger UI at `/docs` and OpenAPI JSON at `/docs.json`.
-- Local HTTP server and AWS Lambda handler through `serverless-http`.
-
-## Requirements
-
-Node.js 22, npm, MongoDB, and AWS CLI/Serverless Framework for deployment.
-
-Create `.env` with MongoDB connection settings and `JWT_ACCESS_SECRET`.
-
-## Run locally
-
-```bash
-npm install
+```sh
+npm ci
+cp .env.example .env
+# Set MONGODB_URI, GOOGLE_CLIENT_IDS, FRONTEND_URL and CORS_ORIGINS
 npm run dev
 ```
 
-API: `http://localhost:3000` · Swagger: `http://localhost:3000/docs` · OpenAPI: `http://localhost:3000/docs.json`
+- Swagger: `/docs`; OpenAPI: `/docs.json`; liveness: `/health`.
+- `npm start`: build and run locally.
+- `npm test`: HTTP integration tests against a temporary MongoDB replica set; first run downloads MongoDB.
+- `npm run deploy`: build and deploy through an installed Serverless Framework 4 CLI.
 
-## Deploy to AWS
+## Client contract
 
-Configure an AWS profile and run `npm run deploy`. The current Serverless configuration uses Node.js 22 and `dist/index.handler`.
+Send the Google Identity Services ID token to `POST /api/auth/google` as JSON `{credential}`, with `X-Requested-With: we-do-web` and an allowed browser Origin. The server verifies Google's signature, issuer, expiry, audience and verified email, and returns `{data: {user, csrfToken, expiresAt}}` plus a 30-day HTTP-only session cookie. All requests use `credentials: 'include'`; mutations use `X-CSRF-Token`. Recover CSRF after reload through `GET /api/auth/csrf`. Logout revokes the session. No passwords or refresh endpoint.
 
-## Useful commands
+Each user can belong to several families. Owners manage membership, ownership and expiring/revocable invitation links. Members share CRUD access to family-scoped categories, products, shopping-items and tasks. Purchases and task completion record the current authenticated actor and server time. All documents include createdAt/updatedAt. Cross-family references are rejected; transactions protect concurrent changes and cascading family deletion.
 
-- `npm run dev` — development server.
-- `npm run build` — compile TypeScript.
-- `npm start` — build and start the compiled server.
-- `npm run deploy` — build and deploy with Serverless Framework.
-
-Ukrainian documentation: [README-uk.md](README-uk.md).
-
-## Author
-
-**Volodymyr Pashchenko**, Full-stack Developer · [GitHub](https://github.com/Pikimell) · [LinkedIn](https://www.linkedin.com/in/pashchenko-v-r)
+All business routes are under `/api`; the complete request/response schemas and success/error examples are in Swagger. Legacy cars/news and password authentication routes are removed. Existing collections are not migrated or deleted automatically; use a new database for a fresh installation.

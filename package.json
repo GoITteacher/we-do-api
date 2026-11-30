@@ -1,12 +1,12 @@
 {
-  "name": "aws-node-express-template",
-  "version": "1.0.0",
-  "description": "Aws Node Express Template",
+  "name": "we-do-api",
+  "version": "2.0.0",
+  "description": "Google-authenticated family shopping and task API",
   "scripts": {
-    "dev": "nodemon --watch src --ext ts --exec \"ts-node --esm\" src/index.ts",
-    "build": "tsc",
+    "dev": "nodemon --watch src --ext ts --exec \"node --loader ts-node/esm\" src/index.ts",
+    "build": "rm -rf dist && tsc",
     "start": "npm run build && node dist/index.js",
-    "push": "git add . && git commit -m 'update' && git push",
+    "test": "npm run build && node --test test/*.test.mjs",
     "deploy": "npm run build && sls deploy"
   },
   "keywords": [],
@@ -14,28 +14,27 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "bcryptjs": "^2.4.3",
-    "celebrate": "^15.0.3",
+    "celebrate": "^16.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^4.21.2",
-    "jsonwebtoken": "^9.0.2",
+    "google-auth-library": "^11.3.4",
     "mongoose": "^8.14.1",
     "serverless-http": "^3.2.0",
-    "swagger-jsdoc": "^6.2.8",
-    "swagger-ui-express": "^5.0.0",
-    "useragent": "^2.3.0"
+    "swagger-ui-express": "^5.0.0"
   },
   "devDependencies": {
-    "@types/bcryptjs": "^2.4.2",
+    "@apidevtools/swagger-parser": "^13.1.0",
     "@types/cookie-parser": "^1.4.7",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
-    "@types/jsonwebtoken": "^9.0.4",
     "@types/node": "^22.7.4",
+    "@types/supertest": "^7.2.1",
     "@types/swagger-ui-express": "^4.1.4",
+    "mongodb-memory-server": "^11.4.0",
     "nodemon": "^3.1.10",
+    "supertest": "^7.3.2",
     "ts-node": "^10.9.2",
     "typescript": "^5.6.3"
   }

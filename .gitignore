@@ -1,5 +1,9 @@
 node_modules
 .serverless
 .env
-dist.DS_Store
+.env.*
+!.env.example
+dist
+.DS_Store
 *.tsbuildinfo
+coverage

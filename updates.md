@@ -4,3 +4,5 @@
 (2026-08-08) - Додали приклади агрегованих запитів для cars статистики (feat: add cars aggregation examples)
 
 (2026-10-13) - Оновили README: опис проєкту, стек, архітектура та запуск англійською для роботодавців (docs: rewrite README for portfolio presentation)
+
+(2026-11-30) - Переписали API: Google-вхід, родини й запрошення, CRUD категорій/товарів/покупок/справ, Celebrate, Swagger та інтеграційні тести (feat: rebuild family shopping and tasks API)

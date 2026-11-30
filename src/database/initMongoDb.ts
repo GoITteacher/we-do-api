@@ -1,37 +1,17 @@
-import type { RequestHandler } from "express";
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
+import { models } from './models/index.js';
 
-import {
-  MONGODB_DB,
-  MONGODB_PASSWORD,
-  MONGODB_URL,
-  MONGODB_USER,
-} from "../helpers/constants.js";
-
-let cachedDb: typeof mongoose | null = null;
-
-export const initMongoDB: RequestHandler = async (_req, _res, next) => {
-  if (cachedDb && mongoose.connection.readyState === 1) {
-    console.log("Already connected!");
-    next();
-    return;
-  }
-
-  try {
-    const user = MONGODB_USER;
-    const pwd = MONGODB_PASSWORD;
-    const url = MONGODB_URL;
-    const db = MONGODB_DB;
-
-    const connection = await mongoose.connect(
-      `mongodb+srv://${user}:${pwd}@${url}/${db}?retryWrites=true&w=majority&ssl=true`
-    );
-
-    console.log("Mongo connection successfully established!");
-    cachedDb = connection;
-    next();
-  } catch (e) {
-    console.log("Error while setting up mongo connection", e);
-    next(e);
-  }
-};
+export function mongoConnector(uri: string) {
+  let pending: Promise<void> | undefined;
+  let initialized = false;
+  return async () => {
+    if (mongoose.connection.readyState === 1 && initialized) return;
+    pending ??= (async () => {
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+      // Collections and unique indexes must exist before the first transaction.
+      await Promise.all(models.map(model => model.init()));
+      initialized = true;
+    })();
+    try { await pending; } finally { pending = undefined; }
+  };
+}
